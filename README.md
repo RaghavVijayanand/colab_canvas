@@ -1,26 +1,35 @@
-# 🎨 Collaborative Drawing Canvas
+# 🎨 Collaborative 3D Drawing Canvas
 
-A real-time multi-user drawing application built with vanilla JavaScript, HTML5 Canvas, Node.js, and WebSockets (Socket.io). Multiple users can draw simultaneously with instant synchronization, global undo/redo, and live cursor tracking.
+A real-time multi-user **3D drawing application** built with vanilla JavaScript, Three.js (WebGL), Node.js, and WebSockets (Socket.io). Multiple users can draw simultaneously in 3D space with instant synchronization, global undo/redo, and live cursor tracking.
 
 ## ✨ Features
 
 ### Core Functionality
-- **Real-time Drawing**: See other users' strokes as they draw in real-time
-- **Drawing Tools**: Brush and eraser with adjustable size (1-50px)
+- **Real-time 3D Drawing**: See other users' strokes as they draw in 3D space in real-time
+- **3D Drawing Tools**: 
+  - 3D Brush (draw freeform strokes in 3D)
+  - Eraser (remove objects)
+  - Sphere tool (place 3D spheres)
+  - Cube tool (place 3D cubes)
+- **Interactive 3D View**:
+  - **Left Click + Drag**: Draw in 3D space
+  - **Right Click + Drag**: Rotate camera around scene
+  - **Mouse Wheel**: Zoom in/out
 - **Color Picker**: Full color palette + preset colors
+- **Adjustable Brush Size**: 0.1 to 2.0 units
 - **Global Undo/Redo**: Works across all users with consistent state
 - **User Presence**: See who's online with assigned colors
-- **Cursor Tracking**: View other users' cursor positions in real-time
+- **3D Cursor Tracking**: View other users' cursor positions in 3D space
 - **Room System**: Support for multiple isolated drawing rooms
 - **Performance Metrics**: Live FPS and network latency display
 
 ### Technical Highlights
 - **Vanilla JavaScript**: No frontend frameworks (React/Vue) - pure DOM manipulation
-- **Raw Canvas API**: All drawing operations implemented from scratch
+- **Three.js/WebGL**: Professional 3D rendering with hardware acceleration
 - **WebSocket Synchronization**: Socket.io for reliable real-time communication
-- **Efficient Rendering**: Optimized canvas operations with separate cursor layer
+- **Efficient 3D Rendering**: Optimized scene graph with 60 FPS performance
 - **Mobile Support**: Touch events for drawing on mobile devices
-- **Keyboard Shortcuts**: Ctrl+Z (undo), Ctrl+Y (redo), B (brush), E (eraser)
+- **Keyboard Shortcuts**: Ctrl+Z (undo), Ctrl+Y (redo), B (brush), E (eraser), S (sphere), C (cube)
 
 ## 🚀 Quick Start
 
@@ -62,50 +71,61 @@ npm run dev
    - Enter room name (default is "default")
    - Click "Join Room"
 
-2. **Drawing**:
-   - Select Brush or Eraser tool
+2. **3D Drawing**:
+   - **Left Click + Drag** on the 3D canvas to draw
+   - **Right Click + Drag** to rotate the camera view
+   - **Scroll** to zoom in/out
+   - Select tools: 3D Brush, Eraser, Sphere, or Cube
    - Choose a color from the picker or presets
-   - Adjust brush size with the slider
-   - Click and drag on canvas to draw
+   - Adjust brush size with the slider (0.1 - 2.0)
 
-3. **Collaboration**:
-   - See other users drawing in real-time
-   - View their cursor positions with usernames
-   - Undo/redo affects the entire canvas globally
-   - All users see the same canvas state
+3. **3D Navigation**:
+   - Use **Reset View** button to return camera to default position
+   - Use **Toggle Grid** to show/hide the ground grid
+   - The grid helps with spatial orientation
 
-4. **Keyboard Shortcuts**:
+4. **Collaboration**:
+   - See other users drawing in real-time in 3D space
+   - View their 3D cursor positions with usernames
+   - Undo/redo affects the entire 3D scene globally
+   - All users see the same 3D objects and camera can rotate independently
+
+5. **Keyboard Shortcuts**:
    - `Ctrl+Z`: Undo
    - `Ctrl+Y` or `Ctrl+Shift+Z`: Redo
-   - `B`: Switch to Brush
+   - `B`: Switch to 3D Brush
    - `E`: Switch to Eraser
+   - `S`: Switch to Sphere tool
+   - `C`: Switch to Cube tool
 
 ## 🏗️ Project Structure
 
 ```
 collaborative-canvas/
 ├── client/                 # Frontend files
-│   ├── index.html         # Main HTML structure
+│   ├── index.html         # Main HTML structure with 3D container
 │   ├── style.css          # Styling and layout
-│   ├── canvas.js          # Canvas drawing logic
-│   ├── websocket.js       # WebSocket client manager
-│   └── main.js            # App initialization & coordination
+│   ├── canvas.js          # 3D canvas logic using Three.js (ES6 module)
+│   ├── websocket.js       # WebSocket client manager (ES6 module)
+│   └── main.js            # App initialization & coordination (ES6 module)
 ├── server/                # Backend files
 │   ├── server.js          # Express + Socket.io server
 │   ├── rooms.js           # Room and user management
-│   └── drawing-state.js   # Drawing operation history
-├── package.json           # Dependencies and scripts
+│   └── drawing-state.js   # 3D drawing operation history
+├── package.json           # Dependencies (Express, Socket.io, Three.js)
 ├── README.md              # This file
 └── ARCHITECTURE.md        # Technical architecture details
 ```
 
 ## 🎯 Technical Implementation
 
-### Canvas Architecture
-- **Dual Canvas System**: Separate canvases for drawing and cursors
-- **Event-based Drawing**: Mouse and touch event handlers
-- **Stroke Optimization**: Path smoothing and efficient rendering
-- **Composite Operations**: Proper handling of eraser using `destination-out`
+### 3D Canvas Architecture
+- **Three.js/WebGL**: Professional 3D rendering with hardware acceleration
+- **Scene Graph**: Efficient 3D object management with meshes and materials
+- **OrbitControls**: Intuitive camera control (rotate, zoom, pan)
+- **Raycasting**: Accurate 3D position detection from 2D mouse input
+- **Real-time 3D Objects**: Spheres, cubes, and freeform brush strokes in 3D space
+- **Grid Helper**: Visual reference for spatial orientation
 
 ### Real-time Synchronization
 - **Event Streaming**: Draw events sent in real-time during stroke

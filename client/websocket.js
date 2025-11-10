@@ -32,8 +32,14 @@ class WebSocketManager {
    * Connect to WebSocket server
    */
   connect() {
+    // Check if socket.io is loaded
+    if (typeof window.io === 'undefined') {
+      console.error('Socket.io not loaded!');
+      return;
+    }
+    
     // Connect to server (Socket.io handles connection automatically)
-    this.socket = io({
+    this.socket = window.io({
       reconnection: true,
       reconnectionDelay: 1000,
       reconnectionAttempts: 5
@@ -266,3 +272,5 @@ class WebSocketManager {
     }
   }
 }
+
+export { WebSocketManager };

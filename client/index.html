@@ -3,14 +3,19 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Collaborative Drawing Canvas</title>
+    <title>Collaborative 3D Drawing Canvas</title>
     <link rel="stylesheet" href="style.css">
+    
+    <!-- MediaPipe for client-side hand tracking -->
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js" crossorigin="anonymous"></script>
 </head>
 <body>
     <div class="container">
         <!-- Header -->
         <header class="header">
-            <h1>🎨 Collaborative Drawing Canvas</h1>
+            <h1>🎨 Collaborative 3D Drawing Canvas</h1>
             <div class="room-info">
                 <span id="room-name">Room: default</span>
                 <span id="user-name">User: Guest</span>
@@ -24,13 +29,25 @@
                 <div class="tool-section">
                     <h3>Tools</h3>
                     <div class="tool-buttons">
-                        <button id="brush-tool" class="tool-btn active" title="Brush (B)">
+                        <button id="brush-tool" class="tool-btn active" title="3D Brush (B)">
                             <span class="icon">🖌️</span>
-                            <span>Brush</span>
+                            <span>3D Brush</span>
                         </button>
                         <button id="eraser-tool" class="tool-btn" title="Eraser (E)">
                             <span class="icon">🧹</span>
                             <span>Eraser</span>
+                        </button>
+                        <button id="sphere-tool" class="tool-btn" title="Sphere (S)">
+                            <span class="icon">⚪</span>
+                            <span>Sphere</span>
+                        </button>
+                        <button id="cube-tool" class="tool-btn" title="Cube (C)">
+                            <span class="icon">🔲</span>
+                            <span>Cube</span>
+                        </button>
+                        <button id="select-tool" class="tool-btn" title="Select (V)">
+                            <span class="icon">👆</span>
+                            <span>Select</span>
                         </button>
                     </div>
                 </div>
@@ -55,11 +72,102 @@
                 <div class="tool-section">
                     <h3>Brush Size</h3>
                     <div class="slider-container">
-                        <input type="range" id="brush-size" min="1" max="50" value="3">
-                        <span id="brush-size-value">3px</span>
+                        <input type="range" id="brush-size" min="0.1" max="2" step="0.1" value="0.3">
+                        <span id="brush-size-value">0.3</span>
                     </div>
                     <div class="brush-preview">
                         <div id="brush-preview-dot"></div>
+                    </div>
+                </div>
+
+                <div class="tool-section">
+                    <h3>Drawing Mode</h3>
+                    <div class="mode-toggle">
+                        <button id="mode-2d" class="mode-btn">2D</button>
+                        <button id="mode-3d" class="mode-btn active">3D</button>
+                        <button id="mode-ar" class="mode-btn">AR 👋</button>
+                    </div>
+                    <div class="control-info">
+                        <p style="font-size: 0.85rem; color: #888; margin-top: 0.5rem;">
+                            Press <strong>T</strong> to toggle modes
+                        </p>
+                    </div>
+                </div>
+
+                <div class="tool-section" id="ar-controls" style="display: none;">
+                    <h3>AR Hand Tracking</h3>
+                    <div class="control-info">
+                        <p><strong>Gestures:</strong></p>
+                        <p>✌️ Index + Thumb Pinch: Draw</p>
+                        <p>✋ Open Hand: Move Camera</p>
+                        <p>👊 Closed Fist: Stop Drawing</p>
+                        <button id="start-ar-btn" class="action-btn">
+                            <span class="icon">📷</span>
+                            <span>Start Webcam</span>
+                        </button>
+                        <button id="stop-ar-btn" class="action-btn" style="display: none;">
+                            <span class="icon">⏸️</span>
+                            <span>Stop Webcam</span>
+                        </button>
+                    </div>
+                    <div id="ar-status" style="margin-top: 1rem; padding: 0.5rem; background: #1a1a1a; border-radius: 8px; font-size: 0.85rem;">
+                        <p>Status: <span id="ar-status-text" style="color: #ff0000;">Not Started</span></p>
+                    </div>
+                </div>
+
+                <div class="tool-section">
+                    <h3>Symmetry</h3>
+                    <div class="control-info">
+                        <label>
+                            <input type="checkbox" id="symmetry-toggle"> Enable Symmetry
+                        </label>
+                        <div id="symmetry-axis" style="margin-top: 0.5rem; display: none;">
+                            <label style="font-size: 0.85rem;">Mirror Axis:</label>
+                            <div class="mode-toggle" style="margin-top: 0.3rem;">
+                                <button id="axis-x" class="mode-btn active" style="padding: 0.5rem;">X</button>
+                                <button id="axis-y" class="mode-btn" style="padding: 0.5rem;">Y</button>
+                                <button id="axis-z" class="mode-btn" style="padding: 0.5rem;">Z</button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="tool-section">
+                    <h3>Material</h3>
+                    <div class="control-info">
+                        <label for="metalness">Metalness: <span id="metalness-value">0</span></label>
+                        <input type="range" id="metalness" min="0" max="1" value="0" step="0.1">
+                        
+                        <label for="roughness" style="margin-top: 0.5rem; display: block;">Roughness: <span id="roughness-value">0.5</span></label>
+                        <input type="range" id="roughness" min="0" max="1" value="0.5" step="0.1">
+                        
+                        <label for="emissive" style="margin-top: 0.5rem; display: block;">Glow: <span id="emissive-value">0</span></label>
+                        <input type="range" id="emissive" min="0" max="1" value="0" step="0.1">
+                    </div>
+                </div>
+
+                <div class="tool-section">
+                    <h3>3D Controls</h3>
+                    <div class="control-info">
+                        <p><strong>Flight Controls:</strong></p>
+                        <p>• Middle Click + Move: Look Around</p>
+                        <p>• WASD: Move Horizontally</p>
+                        <p>• Space: Move Up</p>
+                        <p>• Shift: Move Down</p>
+                        <br>
+                        <p><strong>Drawing Depth:</strong></p>
+                        <label for="drawing-distance">Distance: <span id="distance-value">5</span></label>
+                        <input type="range" id="drawing-distance" min="1" max="20" value="5" step="0.5">
+                    </div>
+                    <div class="action-buttons">
+                        <button id="reset-view-btn" class="action-btn">
+                            <span class="icon">🔄</span>
+                            <span>Reset View</span>
+                        </button>
+                        <button id="toggle-grid-btn" class="action-btn">
+                            <span class="icon">⊞</span>
+                            <span>Toggle Grid</span>
+                        </button>
                     </div>
                 </div>
 
@@ -105,11 +213,20 @@
 
             <!-- Canvas Area -->
             <div class="canvas-container">
-                <canvas id="drawing-canvas"></canvas>
-                <canvas id="cursor-canvas"></canvas>
+                <div id="canvas-3d"></div>
+                
+                <!-- AR Video Overlay -->
+                <div id="ar-overlay" style="display: none;">
+                    <video id="ar-video" autoplay playsinline style="display: none;"></video>
+                    <canvas id="ar-canvas" style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; z-index: 5;"></canvas>
+                </div>
+                
                 <div id="connection-status" class="connection-status disconnected">
                     <span class="status-dot"></span>
                     <span class="status-text">Connecting...</span>
+                </div>
+                <div id="instructions" class="instructions">
+                    <p><strong>Controls:</strong> Left Click: Draw | Right Click: Rotate | Scroll: Zoom</p>
                 </div>
             </div>
         </div>
@@ -132,9 +249,22 @@
     </div>
 
     <!-- Scripts -->
+    <!-- Load Socket.io first (required for WebSocket communication) -->
     <script src="/socket.io/socket.io.js"></script>
-    <script src="canvas.js"></script>
-    <script src="websocket.js"></script>
-    <script src="main.js"></script>
+    
+    <!-- Import maps for Three.js ES6 modules -->
+    <script type="importmap">
+    {
+        "imports": {
+            "three": "https://cdn.jsdelivr.net/npm/three@0.158.0/build/three.module.js",
+            "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.158.0/examples/jsm/"
+        }
+    }
+    </script>
+    
+    <!-- Application modules -->
+    <script type="module" src="canvas.js"></script>
+    <script type="module" src="websocket.js"></script>
+    <script type="module" src="main.js"></script>
 </body>
 </html>

@@ -1,15 +1,20 @@
 /**
  * Main Application
- * Coordinates canvas drawing, WebSocket communication, and UI interactions
+ * Coordinates 3D canvas drawing, WebSocket communication, and UI interactions
  */
 
+import { Canvas3D } from './canvas.js';
+import { WebSocketManager } from './websocket.js';
+import { ARDrawing } from './ar-drawing.js';
+
 // Global instances
-let canvasDrawing;
+let canvas3D;
 let wsManager;
+let arDrawing;
 let currentRoom = 'default';
 
 // Previous point for remote drawing
-const remoteDrawingState = new Map(); // userId -> {lastPoint, tool, color, lineWidth}
+const remoteDrawingState = new Map(); // userId -> {lastPoint, tool, color, brushSize}
 
 /**
  * Initialize the application
@@ -18,11 +23,14 @@ function init() {
   // Show join modal
   showJoinModal();
   
-  // Initialize canvas
-  canvasDrawing = new CanvasDrawing('drawing-canvas', 'cursor-canvas');
+  // Initialize 3D canvas
+  canvas3D = new Canvas3D('canvas-3d');
   
   // Initialize WebSocket manager
   wsManager = new WebSocketManager();
+  
+  // Initialize AR drawing and pass WebSocket reference
+  arDrawing = new ARDrawing(canvas3D);
   
   // Setup canvas callbacks
   setupCanvasCallbacks();
@@ -36,27 +44,32 @@ function init() {
   // Connect to server
   wsManager.connect();
   
+  // Give AR access to WebSocket after connection
+  wsManager.onConnected = () => {
+    arDrawing.setWebSocket(wsManager.socket);
+    updateConnectionStatus(true);
+  };
+  
   // Start UI update loops
   startUIUpdates();
 }
-
 /**
  * Setup canvas event callbacks
  */
 function setupCanvasCallbacks() {
   // Real-time drawing
-  canvasDrawing.onDraw = (data) => {
+  canvas3D.onDraw = (data) => {
     wsManager.sendDraw(data);
   };
   
   // Stroke complete
-  canvasDrawing.onStrokeComplete = (data) => {
+  canvas3D.onStrokeComplete = (data) => {
     wsManager.sendStrokeComplete(data);
   };
   
   // Cursor movement
-  canvasDrawing.onCursorMove = (cursor) => {
-    wsManager.sendCursorMove(cursor);
+  canvas3D.onCursorMove = (position) => {
+    wsManager.sendCursorMove(position);
   };
 }
 
@@ -82,7 +95,7 @@ function setupWebSocketCallbacks() {
     
     // Load initial drawing state
     if (data.drawingState && data.drawingState.operations) {
-      canvasDrawing.redrawFromHistory(data.drawingState.operations);
+      canvas3D.redrawFromHistory(data.drawingState.operations);
     }
   };
   
@@ -99,37 +112,7 @@ function setupWebSocketCallbacks() {
   // Drawing events
   wsManager.onDraw = (data) => {
     // Handle real-time drawing from other users
-    if (!remoteDrawingState.has(data.userId)) {
-      remoteDrawingState.set(data.userId, {});
-    }
-    
-    const state = remoteDrawingState.get(data.userId);
-    
-    if (data.type === 'start') {
-      state.lastPoint = data.point;
-      state.tool = data.tool;
-      state.color = data.color;
-      state.lineWidth = data.lineWidth;
-      
-      canvasDrawing.drawRealtimePoint({
-        type: 'start',
-        point: data.point,
-        tool: data.tool,
-        color: data.color,
-        lineWidth: data.lineWidth
-      });
-    } else if (data.type === 'continue') {
-      canvasDrawing.drawRealtimePoint({
-        type: 'continue',
-        point: data.point,
-        previousPoint: state.lastPoint,
-        tool: state.tool,
-        color: state.color,
-        lineWidth: state.lineWidth
-      });
-      
-      state.lastPoint = data.point;
-    }
+    canvas3D.drawRealtimePoint(data, data.userId);
   };
   
   wsManager.onOperationAdded = (data) => {
@@ -139,7 +122,7 @@ function setupWebSocketCallbacks() {
   
   // Cursor events
   wsManager.onCursorMove = (data) => {
-    // Cursors are rendered in the update loop
+    canvas3D.drawCursor(data.userId, data.username, data.cursor, data.color);
   };
   
   // Undo/Redo events
@@ -148,7 +131,7 @@ function setupWebSocketCallbacks() {
     // Redraw canvas from current state
     const operations = data.operation.id >= 0 ? 
       wsManager.drawingOperations?.slice(0, data.newIndex + 1) || [] : [];
-    canvasDrawing.redrawFromHistory(operations);
+    canvas3D.redrawFromHistory(operations);
     
     if (data.userId !== wsManager.socket?.id) {
       showNotification(`${data.username} undid an action`);
@@ -159,7 +142,7 @@ function setupWebSocketCallbacks() {
     console.log('Redo operation:', data);
     // Redraw the operation
     if (data.operation.type === 'stroke') {
-      canvasDrawing.drawStroke(data.operation);
+      canvas3D.drawStroke(data.operation, data.operation.id);
     }
     
     if (data.userId !== wsManager.socket?.id) {
@@ -169,7 +152,7 @@ function setupWebSocketCallbacks() {
   
   // Clear events
   wsManager.onClear = (data) => {
-    canvasDrawing.clearCanvas();
+    canvas3D.clearScene();
     
     if (data.userId !== wsManager.socket?.id) {
       showNotification(`${data.username} cleared the canvas`);
@@ -199,25 +182,90 @@ function setupUIListeners() {
   document.getElementById('eraser-tool').addEventListener('click', () => {
     setTool('eraser');
   });
+  document.getElementById('sphere-tool').addEventListener('click', () => {
+    setTool('sphere');
+  });
+  document.getElementById('cube-tool').addEventListener('click', () => {
+    setTool('cube');
+  });
+  document.getElementById('select-tool').addEventListener('click', () => {
+    setTool('select');
+  });
+  
+  // Drawing mode toggle
+  document.getElementById('mode-2d').addEventListener('click', () => {
+    setDrawingMode('2d');
+  });
+  document.getElementById('mode-3d').addEventListener('click', () => {
+    setDrawingMode('3d');
+  });
+  document.getElementById('mode-ar').addEventListener('click', () => {
+    setDrawingMode('ar');
+  });
+  
+  // AR controls
+  document.getElementById('start-ar-btn').addEventListener('click', async () => {
+    await arDrawing.start();
+  });
+  
+  document.getElementById('stop-ar-btn').addEventListener('click', () => {
+    arDrawing.stop();
+  });
+  
+  // Symmetry controls
+  document.getElementById('symmetry-toggle').addEventListener('change', (e) => {
+    const enabled = e.target.checked;
+    document.getElementById('symmetry-axis').style.display = enabled ? 'block' : 'none';
+    canvas3D.setSymmetry(enabled, 'x');
+  });
+  
+  document.getElementById('axis-x').addEventListener('click', () => {
+    setSymmetryAxis('x');
+  });
+  document.getElementById('axis-y').addEventListener('click', () => {
+    setSymmetryAxis('y');
+  });
+  document.getElementById('axis-z').addEventListener('click', () => {
+    setSymmetryAxis('z');
+  });
+  
+  // Material controls
+  document.getElementById('metalness').addEventListener('input', (e) => {
+    const value = parseFloat(e.target.value);
+    canvas3D.setMaterialMetalness(value);
+    document.getElementById('metalness-value').textContent = value.toFixed(1);
+  });
+  
+  document.getElementById('roughness').addEventListener('input', (e) => {
+    const value = parseFloat(e.target.value);
+    canvas3D.setMaterialRoughness(value);
+    document.getElementById('roughness-value').textContent = value.toFixed(1);
+  });
+  
+  document.getElementById('emissive').addEventListener('input', (e) => {
+    const value = parseFloat(e.target.value);
+    canvas3D.setMaterialEmissive(value);
+    document.getElementById('emissive-value').textContent = value.toFixed(1);
+  });
   
   // Color picker
   document.getElementById('color-picker').addEventListener('input', (e) => {
-    canvasDrawing.setColor(e.target.value);
+    canvas3D.setColor(e.target.value);
   });
   
   // Preset colors
   document.querySelectorAll('.color-preset').forEach(preset => {
     preset.addEventListener('click', () => {
       const color = preset.dataset.color;
-      canvasDrawing.setColor(color);
+      canvas3D.setColor(color);
       document.getElementById('color-picker').value = color;
     });
   });
   
   // Brush size
   document.getElementById('brush-size').addEventListener('input', (e) => {
-    const size = parseInt(e.target.value);
-    canvasDrawing.setLineWidth(size);
+    const size = parseFloat(e.target.value);
+    canvas3D.setBrushSize(size);
     updateBrushPreview(size);
   });
   
@@ -234,6 +282,22 @@ function setupUIListeners() {
     if (confirm('Are you sure you want to clear the canvas for everyone?')) {
       wsManager.sendClear();
     }
+  });
+  
+  // 3D specific controls
+  document.getElementById('reset-view-btn').addEventListener('click', () => {
+    canvas3D.resetView();
+  });
+  
+  document.getElementById('toggle-grid-btn').addEventListener('click', () => {
+    canvas3D.toggleGrid();
+  });
+  
+  // Drawing distance slider
+  document.getElementById('drawing-distance').addEventListener('input', (e) => {
+    const distance = parseFloat(e.target.value);
+    canvas3D.setDrawingDistance(distance);
+    document.getElementById('distance-value').textContent = distance.toFixed(1);
   });
   
   // Keyboard shortcuts
@@ -259,10 +323,30 @@ function setupUIListeners() {
     if (e.key === 'e' || e.key === 'E') {
       setTool('eraser');
     }
+    
+    // S: Sphere tool
+    if (e.key === 's' || e.key === 'S') {
+      setTool('sphere');
+    }
+    
+    // C: Cube tool
+    if (e.key === 'c' || e.key === 'C') {
+      setTool('cube');
+    }
+    
+    // V: Select tool
+    if (e.key === 'v' || e.key === 'V') {
+      setTool('select');
+    }
+    
+    // T: Toggle between 2D and 3D mode
+    if (e.key === 't' || e.key === 'T') {
+      const currentMode = canvas3D.getDrawingMode();
+      setDrawingMode(currentMode === '2d' ? '3d' : '2d');
+    }
   });
   
-  // Initialize brush preview
-  updateBrushPreview(canvasDrawing.getLineWidth());
+  // Initialize brush preview (moved to startUIUpdates)
 }
 
 /**
@@ -282,7 +366,7 @@ function handleJoinRoom() {
  * Set current tool
  */
 function setTool(tool) {
-  canvasDrawing.setTool(tool);
+  canvas3D.setTool(tool);
   
   // Update UI
   document.querySelectorAll('.tool-btn').forEach(btn => {
@@ -293,6 +377,57 @@ function setTool(tool) {
     document.getElementById('brush-tool').classList.add('active');
   } else if (tool === 'eraser') {
     document.getElementById('eraser-tool').classList.add('active');
+  } else if (tool === 'sphere') {
+    document.getElementById('sphere-tool').classList.add('active');
+  } else if (tool === 'cube') {
+    document.getElementById('cube-tool').classList.add('active');
+  } else if (tool === 'select') {
+    document.getElementById('select-tool').classList.add('active');
+  }
+}
+
+/**
+ * Set drawing mode (2D, 3D, or AR)
+ */
+function setDrawingMode(mode) {
+  canvas3D.setDrawingMode(mode);
+  
+  // Update UI - separate handling for mode buttons
+  const modeButtons = document.querySelectorAll('#mode-2d, #mode-3d, #mode-ar');
+  modeButtons.forEach(btn => {
+    btn.classList.remove('active');
+  });
+  
+  if (mode === '2d') {
+    document.getElementById('mode-2d').classList.add('active');
+    document.getElementById('ar-controls').style.display = 'none';
+  } else if (mode === '3d') {
+    document.getElementById('mode-3d').classList.add('active');
+    document.getElementById('ar-controls').style.display = 'none';
+  } else if (mode === 'ar') {
+    document.getElementById('mode-ar').classList.add('active');
+    document.getElementById('ar-controls').style.display = 'block';
+  }
+}
+
+/**
+ * Set symmetry axis
+ */
+function setSymmetryAxis(axis) {
+  canvas3D.setSymmetry(true, axis);
+  
+  // Update UI - only for symmetry axis buttons (not mode buttons)
+  const axisButtons = ['axis-x', 'axis-y', 'axis-z'];
+  axisButtons.forEach(id => {
+    const btn = document.getElementById(id);
+    if (btn) {
+      btn.classList.remove('active');
+    }
+  });
+  
+  const activeBtn = document.getElementById(`axis-${axis}`);
+  if (activeBtn) {
+    activeBtn.classList.add('active');
   }
 }
 
@@ -303,10 +438,11 @@ function updateBrushPreview(size) {
   const preview = document.getElementById('brush-preview-dot');
   const sizeValue = document.getElementById('brush-size-value');
   
-  preview.style.width = `${size}px`;
-  preview.style.height = `${size}px`;
-  preview.style.background = canvasDrawing.getColor();
-  sizeValue.textContent = `${size}px`;
+  const pixelSize = Math.max(5, Math.min(50, size * 50));
+  preview.style.width = `${pixelSize}px`;
+  preview.style.height = `${pixelSize}px`;
+  preview.style.background = canvas3D.getColor();
+  sizeValue.textContent = size.toFixed(1);
 }
 
 /**
@@ -381,7 +517,7 @@ function hideJoinModal() {
 function startUIUpdates() {
   // Update FPS counter
   setInterval(() => {
-    document.getElementById('fps-counter').textContent = canvasDrawing.getFPS();
+    document.getElementById('fps-counter').textContent = canvas3D.getFPS();
   }, 500);
   
   // Update latency
@@ -390,19 +526,8 @@ function startUIUpdates() {
     document.getElementById('latency').textContent = latency > 0 ? `${latency}ms` : '-';
   }, 1000);
   
-  // Update remote cursors
-  function updateCursors() {
-    canvasDrawing.clearCursors();
-    
-    const remoteCursors = wsManager.getRemoteCursors();
-    remoteCursors.forEach((data, userId) => {
-      canvasDrawing.drawCursor(userId, data.username, data.cursor, data.color);
-    });
-    
-    requestAnimationFrame(updateCursors);
-  }
-  
-  requestAnimationFrame(updateCursors);
+  // Initialize brush preview
+  updateBrushPreview(canvas3D.getBrushSize());
 }
 
 // Initialize application when DOM is ready

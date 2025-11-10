@@ -1,6 +1,6 @@
 /**
  * Drawing State Manager
- * Manages canvas operations history and state synchronization across clients
+ * Manages 3D canvas operations history and state synchronization across clients
  */
 
 class DrawingState {
@@ -12,7 +12,7 @@ class DrawingState {
 
   /**
    * Add a new drawing operation to the history
-   * @param {Object} operation - Drawing operation data
+   * @param {Object} operation - Drawing operation data (with 3D coordinates)
    * @returns {number} - Operation ID
    */
   addOperation(operation) {

@@ -1,6 +1,6 @@
 /**
- * Collaborative Canvas Server
- * WebSocket server for real-time drawing synchronization
+ * Collaborative 3D Canvas Server
+ * WebSocket server for real-time 3D drawing synchronization
  */
 
 const express = require('express');
@@ -8,6 +8,7 @@ const http = require('http');
 const socketIO = require('socket.io');
 const path = require('path');
 const RoomManager = require('./rooms');
+const arProcessor = require('./ar-processor');
 
 const app = express();
 const server = http.createServer(app);
@@ -15,7 +16,8 @@ const io = socketIO(server, {
   cors: {
     origin: "*",
     methods: ["GET", "POST"]
-  }
+  },
+  maxHttpBufferSize: 1e7 // 10MB for video frames
 });
 
 const PORT = process.env.PORT || 3000;
@@ -69,7 +71,7 @@ io.on('connection', (socket) => {
   });
 
   /**
-   * Handle drawing events (real-time stroke data)
+   * Handle 3D drawing events (real-time stroke data with 3D coordinates)
    */
   socket.on('draw', (data) => {
     if (!currentRoom) return;
@@ -87,14 +89,14 @@ io.on('connection', (socket) => {
   });
 
   /**
-   * Handle stroke completion (save to operation history)
+   * Handle stroke completion (save 3D stroke to operation history)
    */
   socket.on('stroke-complete', (data) => {
     if (!currentRoom) return;
     
     const drawingState = roomManager.getDrawingState(currentRoom);
     
-    // Create operation object
+    // Create operation object with 3D coordinates
     const operation = {
       type: 'stroke',
       userId: socket.id,
@@ -102,8 +104,8 @@ io.on('connection', (socket) => {
       userColor: currentUser?.color,
       tool: data.tool,
       color: data.color,
-      lineWidth: data.lineWidth,
-      points: data.points
+      brushSize: data.brushSize,
+      points: data.points // Array of {x, y, z} coordinates
     };
     
     // Add to operation history
@@ -117,18 +119,18 @@ io.on('connection', (socket) => {
   });
 
   /**
-   * Handle cursor movement
+   * Handle 3D cursor movement
    */
   socket.on('cursor-move', (data) => {
     if (!currentRoom) return;
     
     roomManager.updateUserCursor(currentRoom, socket.id, data);
     
-    // Broadcast cursor position to other users
+    // Broadcast 3D cursor position to other users
     socket.to(currentRoom).emit('cursor-move', {
       userId: socket.id,
       username: currentUser?.username,
-      cursor: data,
+      cursor: data, // {x, y, z} coordinates
       color: currentUser?.color
     });
   });
@@ -193,6 +195,9 @@ io.on('connection', (socket) => {
    * Handle disconnect
    */
   socket.on('disconnect', () => {
+    // Clean up AR processor if active
+    arProcessor.cleanupForUser(socket.id);
+    
     if (currentRoom && currentUser) {
       roomManager.removeUserFromRoom(currentRoom, socket.id);
       const roomUsers = roomManager.getRoomUsers(currentRoom);
@@ -211,6 +216,61 @@ io.on('connection', (socket) => {
   });
 
   /**
+   * Handle AR session start
+   */
+  socket.on('ar-start', async () => {
+    if (!currentRoom) return;
+    
+    try {
+      await arProcessor.initializeForUser(socket.id);
+      socket.emit('ar-ready', { success: true });
+      console.log(`AR session started for user ${socket.id}`);
+    } catch (error) {
+      console.error(`Failed to start AR for user ${socket.id}:`, error);
+      socket.emit('ar-ready', { 
+        success: false, 
+        error: error.message 
+      });
+    }
+  });
+
+  /**
+   * Handle AR hand landmarks from client (client-side MediaPipe processing)
+   */
+  socket.on('ar-landmarks', async (landmarkData) => {
+    if (!currentRoom) return;
+    
+    try {
+      const result = await arProcessor.processLandmarks(socket.id, landmarkData);
+      
+      if (result.error) {
+        socket.emit('ar-error', { error: result.error });
+        return;
+      }
+      
+      // Broadcast landmarks to other users in the room for their visualization
+      socket.to(currentRoom).emit('ar-landmarks-remote', {
+        userId: socket.id,
+        username: currentUser?.username,
+        landmarks: result.landmarks,
+        timestamp: result.timestamp
+      });
+      
+    } catch (error) {
+      console.error(`Error relaying AR landmarks for ${socket.id}:`, error);
+      socket.emit('ar-error', { error: error.message });
+    }
+  });
+
+  /**
+   * Handle AR session stop
+   */
+  socket.on('ar-stop', () => {
+    arProcessor.cleanupForUser(socket.id);
+    console.log(`AR session stopped for user ${socket.id}`);
+  });
+
+  /**
    * Handle errors
    */
   socket.on('error', (error) => {
@@ -220,8 +280,9 @@ io.on('connection', (socket) => {
 
 // Start server
 server.listen(PORT, () => {
-  console.log(`🚀 Collaborative Canvas Server running on port ${PORT}`);
+  console.log(`🚀 Collaborative 3D Canvas Server running on port ${PORT}`);
   console.log(`📍 Open http://localhost:${PORT} in multiple browser windows to test`);
+  console.log(`🎨 Now with 3D drawing capabilities using Three.js!`);
 });
 
 // Graceful shutdown
